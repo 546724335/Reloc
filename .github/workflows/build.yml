@@ -1,0 +1,72 @@
+name: Build Reloc IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # 可选：如果你有 MFi-v3 凭据，去仓库 Settings -> Secrets 里添加
+      # MFI_CERT_P7B_B64 和 MFI_IDENTITY_PK8_B64（文件内容的 base64），
+      # 然后放开下面这一段。没有凭据时应用能装但外设鉴权会失败。
+      # - name: Inject MFi credentials
+      #   env:
+      #     P7B: ${{ secrets.MFI_CERT_P7B_B64 }}
+      #     PK8: ${{ secrets.MFI_IDENTITY_PK8_B64 }}
+      #   run: |
+      #     mkdir -p Reloc/Resources/MFi
+      #     echo "$P7B" | base64 -d > Reloc/Resources/MFi/certificate.p7b
+      #     echo "$PK8" | base64 -d > Reloc/Resources/MFi/identity.pk8
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build.log | tail -40
+
+      - name: Package into IPA
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          test -d "$APP"
+          rm -rf build/Payload && mkdir -p build/Payload
+          ditto "$APP" build/Payload/Reloc.app
+          (cd build && zip -qr Reloc.ipa Payload)
+          ls -lh build/Reloc.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-unsigned-ipa
+          path: build/Reloc.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
