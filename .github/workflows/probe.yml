@@ -1,7 +1,12 @@
 name: Probe
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: runner label
+        default: macos-latest
 jobs:
   ping:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.label }}
     steps:
-      - run: echo hello && uname -a
+      - run: echo hello && sw_vers && xcodebuild -version
